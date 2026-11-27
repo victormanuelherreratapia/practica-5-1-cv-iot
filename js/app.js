@@ -268,6 +268,10 @@ function terminarCalibracion() {
   if (!c || c.muestras < 10) {
     ui.calibracion("No se detectó bien la mano izquierda. Intenta de nuevo con buena luz.");
     ui.log("Calibración fallida (pocas muestras)", "error");
+  } else if (c.munecaY > 0.72 || c.munecaY < 0.28) {
+    // Muy abajo o muy arriba: no queda espacio para subir/bajar la mano
+    ui.calibracion(`Mano muy ${c.munecaY > 0.72 ? "abajo" : "arriba"} (altura ${(c.munecaY * 100).toFixed(0)}%). Ponla a media pantalla y calibra otra vez.`);
+    ui.log("Calibración rechazada: la mano debe estar a media altura", "alerta");
   } else {
     calibracion = c;
     ui.calibracion(`Calibrada: inclinación ${c.angulo.toFixed(1)}° · altura ${(c.munecaY * 100).toFixed(0)}% (${c.muestras} muestras)`);
