@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visión IoT · Gestos para la excavadora</title>
+  <meta name="description" content="Práctica 5.1: reconocimiento de gestos de ambas manos con MediaPipe que envía comandos a la API IoT en AWS y verifica los eventos por WebSocket.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="css/styles.css" rel="stylesheet">
+</head>
+<body>
+  <a class="visually-hidden-focusable skip-link" href="#btnDetener">Saltar al botón DETENER</a>
+
+  <header class="app-header">
+    <div class="container-xl d-flex align-items-center gap-3">
+      <img src="assets/favicon.svg" alt="" width="44" height="44">
+      <div class="me-auto">
+        <h1 class="app-title">Visión IoT · Gestos</h1>
+        <p class="app-subtitle">MediaPipe Hand Landmarker · 21 puntos por mano · práctica 5.1</p>
+      </div>
+      <span class="estado-sistema" id="estadoSistema" role="status" aria-live="polite">DESARMADO</span>
+    </div>
+    <div class="caution-strip" aria-hidden="true"></div>
+  </header>
+
+  <main class="container-xl py-3">
+    <!-- ===================== INICIO DE SESIÓN ===================== -->
+    <section id="pantallaLogin" class="panel login" hidden aria-labelledby="tituloLogin">
+      <h2 id="tituloLogin" class="panel-title"><i class="bi bi-person-lock" aria-hidden="true"></i> Iniciar sesión</h2>
+      <p class="small texto-sec">Usa tu cuenta de la plataforma (Administrador o Usuario). Desde la práctica 4.3 la API exige sesión; el token solo se guarda en esta pestaña.</p>
+      <form id="formLogin" novalidate autocomplete="on">
+        <label class="form-label" for="loginCorreo">Correo</label>
+        <input class="form-control mb-2" id="loginCorreo" name="correo" type="email" autocomplete="username" required>
+        <label class="form-label" for="loginPassword">Contraseña</label>
+        <input class="form-control mb-3" id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+        <button class="btn btn-warning fw-semibold w-100" type="submit"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Entrar</button>
+        <p class="form-msg" id="loginMensaje" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <!-- ===================== APLICACIÓN ===================== -->
+    <div id="app" hidden>
+      <div class="barra-sesion">
+        <span class="rol-chip" id="sesionRol">—</span>
+        <span id="sesionNombre" class="fw-semibold">—</span>
+        <label class="visually-hidden" for="selVehiculo">Unidad</label>
+        <select class="form-select form-select-sm" id="selVehiculo"></select>
+        <button type="button" class="btn btn-sm btn-outline-light ms-auto" id="btnSalir"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Salir</button>
+      </div>
+
+      <section class="indicadores" aria-label="Estado de conexiones">
+        <div class="indicador" id="indCamara"><i class="bi bi-camera-video" aria-hidden="true"></i><span class="ind-nombre">Cámara</span><span class="ind-valor">—</span></div>
+        <div class="indicador" id="indWss"><i class="bi bi-broadcast" aria-hidden="true"></i><span class="ind-nombre">WebSocket WSS</span><span class="ind-valor">—</span></div>
+        <div class="indicador" id="indApi"><i class="bi bi-cloud-check" aria-hidden="true"></i><span class="ind-nombre">API AWS</span><span class="ind-valor">—</span></div>
+        <div class="indicador" id="indRds"><i class="bi bi-database" aria-hidden="true"></i><span class="ind-nombre">Amazon RDS</span><span class="ind-valor">—</span></div>
+      </section>
+      <p class="nota"><i class="bi bi-info-circle" aria-hidden="true"></i> «WSS en línea» indica la conexión de este navegador con AWS; un evento WSS confirma que la API publicó la orden, <strong>no</strong> que el vehículo físico la ejecutó.</p>
+
+      <div class="layout">
+        <!-- ----- Cámara ----- -->
+        <section class="panel" aria-labelledby="tituloCamara">
+          <h2 id="tituloCamara" class="panel-title"><i class="bi bi-camera-reels" aria-hidden="true"></i> Cámara y 21 puntos por mano</h2>
+          <div class="visor" id="visor">
+            <video id="video" playsinline muted aria-label="Vista de la cámara (espejo)"></video>
+            <canvas id="lienzo" aria-hidden="true"></canvas>
+            <p class="visor-mensaje" id="visorMensaje" role="status" aria-live="polite"></p>
+          </div>
+          <div class="controles">
+            <button type="button" class="btn btn-light" id="btnCamara" aria-pressed="false"><i class="bi bi-camera-video" aria-hidden="true"></i> Iniciar cámara</button>
+            <button type="button" class="btn btn-outline-info" id="btnCalibrar" disabled><i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar</button>
+            <button type="button" class="btn btn-outline-warning" id="btnEnvio" aria-pressed="false" disabled><i class="bi bi-send" aria-hidden="true"></i> Habilitar envío</button>
+            <button type="button" class="btn btn-detener" id="btnDetener" aria-keyshortcuts="Escape Space"><i class="bi bi-stop-circle-fill" aria-hidden="true"></i> DETENER</button>
+          </div>
+          <p class="small texto-sec mb-1" id="calibracionTexto">Sin calibrar: abre la cámara y presiona «Calibrar» con la mano izquierda abierta y quieta.</p>
+          <p class="small text-warning mb-0" id="faltasArmar" aria-live="polite"></p>
+        </section>
+
+        <!-- ----- Panel de gesto y comando ----- -->
+        <section class="panel" aria-labelledby="tituloGesto">
+          <h2 id="tituloGesto" class="panel-title"><i class="bi bi-hand-index-thumb" aria-hidden="true"></i> Gesto → comando</h2>
+          <dl class="datos">
+            <div><dt><span class="punto-izq"></span>Mano izquierda</dt><dd id="gIzq">—</dd></div>
+            <div><dt><span class="punto-der"></span>Mano derecha</dt><dd id="gDer">—</dd></div>
+            <div class="ancho"><dt>Gesto candidato</dt><dd class="candidato" id="gCandidato">—</dd>
+              <div class="barra" aria-hidden="true"><div id="barraEstable"></div></div>
+              <small class="texto-sec" id="gMotivo">Cámara cerrada</small></div>
+            <div><dt>Movimiento activo</dt><dd id="gActivo">Ninguno</dd></div>
+            <div class="ancho"><dt>1 · Comando solicitado</dt><dd id="cmdSolicitado">—</dd></div>
+            <div class="ancho"><dt>2 · Aceptación HTTP</dt><dd id="cmdHttp">—</dd></div>
+            <div class="ancho"><dt>3 · Último evento WSS</dt><dd id="cmdEvento">—</dd></div>
+          </dl>
+        </section>
+
+        <!-- ----- Leyenda de gestos ----- -->
+        <section class="panel" aria-labelledby="tituloLeyenda">
+          <h2 id="tituloLeyenda" class="panel-title"><i class="bi bi-list-check" aria-hidden="true"></i> Gestos</h2>
+          <div class="tabla-envoltura">
+            <table class="tabla">
+              <caption class="visually-hidden">Correspondencia entre gestos y comandos reales del catálogo</caption>
+              <thead><tr><th scope="col">Mano</th><th scope="col">Gesto</th><th scope="col">Comando · código</th></tr></thead>
+              <tbody>
+                <tr><td>Izquierda</td><td>Subir la mano (desde la posición calibrada)</td><td data-simbolo="AVANZAR">AVANZAR</td></tr>
+                <tr><td>Izquierda</td><td>Bajar la mano</td><td data-simbolo="RETROCEDER">RETROCEDER</td></tr>
+                <tr><td>Izquierda</td><td>Inclinar a la izquierda (&gt; 25°)</td><td data-simbolo="GIRAR_IZQUIERDA">GIRAR_IZQUIERDA</td></tr>
+                <tr><td>Izquierda</td><td>Inclinar a la derecha (&gt; 25°)</td><td data-simbolo="GIRAR_DERECHA">GIRAR_DERECHA</td></tr>
+                <tr><td>Derecha</td><td>☝ Solo índice</td><td data-simbolo="SUBIR_BRAZO">SUBIR_BRAZO</td></tr>
+                <tr><td>Derecha</td><td>✌ Índice + medio</td><td data-simbolo="BAJAR_BRAZO">BAJAR_BRAZO</td></tr>
+                <tr><td>Derecha</td><td>Índice + medio + anular</td><td data-simbolo="ABRIR_PALA">ABRIR_PALA</td></tr>
+                <tr><td>Derecha</td><td>Solo meñique</td><td data-simbolo="CERRAR_PALA">CERRAR_PALA</td></tr>
+                <tr><td>Derecha</td><td>🤘 Índice + meñique</td><td data-simbolo="SONIDO">SONIDO</td></tr>
+                <tr><td>Derecha</td><td>👌 Pellizco pulgar–índice</td><td data-simbolo="LED">LED</td></tr>
+                <tr><td>Ambas</td><td>✊✊ Dos puños</td><td data-simbolo="DETENER">DETENER</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small texto-sec mt-2 mb-0">Mano abierta = neutral. Un gesto se envía tras mantenerse 250 ms. Desplazamiento y mecanismo a la vez, pérdida de manos o gesto ambiguo durante 200 ms → DETENER.</p>
+        </section>
+
+        <!-- ----- Consola ----- -->
+        <section class="panel" aria-labelledby="tituloConsola">
+          <h2 id="tituloConsola" class="panel-title"><i class="bi bi-terminal" aria-hidden="true"></i> Consola</h2>
+          <ol class="consola" id="consola" aria-live="polite"></ol>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    Desarrollado por <strong>Víctor Manuel Herrera Tapia</strong> · 2026<br>
+    <small>Ingeniería en Sistemas Computacionales · TecNM Campus Pachuca · Implementación de Soluciones IoT</small>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
