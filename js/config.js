@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // Configuración pública de la aplicación CV (sin secretos).
 // Todas las rutas y campos salen del contrato real de la API (Swagger
 // https://vehiculoiot-victor.duckdns.org/docs). No se inventan rutas.
@@ -28,7 +28,7 @@ export const CONFIG = Object.freeze({
   // MediaPipe etiqueta la lateralidad suponiendo imagen de selfie (espejo).
   // La cámara entrega la imagen SIN espejo, por eso se invierte la etiqueta.
   // Si en tu cámara salen al revés, cambia este valor a false.
-  INVERTIR_LATERALIDAD: true,
+  INVERTIR_LATERALIDAD: false,
 
   // Umbrales de geometría (ajustables). Distancias normalizadas por la
   // longitud de la palma (0 → 9).
